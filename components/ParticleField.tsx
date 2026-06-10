@@ -10,6 +10,10 @@ const SW = 1203;
 const SH = 1080;
 const SVG_ASPECT = 1203 / 1080;
 
+const REPEL_R  = 90;
+const REPEL_R2 = REPEL_R * REPEL_R;
+const REPEL_STR = 48;
+
 function deviceCounts(w: number) {
   if (w < 640)  return { nStroke: 600,  nHalo: 80,  nFill: 40,  nBg: 60  };
   if (w < 1024) return { nStroke: 1200, nHalo: 180, nFill: 80,  nBg: 140 };
@@ -136,6 +140,7 @@ export default function ParticleField() {
     fillData:   null as Uint8ClampedArray | null,
     progress: 0, colorT: 0, dpr: 1,
     rafId: 0, width: 0, height: 0, ready: false, tick: 0,
+    mouseX: 0, mouseY: 0, mouseActive: false,
   });
 
   useEffect(() => {
@@ -144,17 +149,9 @@ export default function ParticleField() {
     const container = containerRef.current;
     const state     = stateRef.current;
 
-    function viewportSize() {
-      const vv = window.visualViewport;
-      return {
-        w: vv ? vv.width  : window.innerWidth,
-        h: vv ? vv.height : window.innerHeight,
-      };
-    }
-
     function syncSize() {
       const dpr = window.devicePixelRatio || 1;
-      const { w, h } = viewportSize();
+      const w = window.innerWidth, h = window.innerHeight;
       canvas.width  = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       canvas.style.width  = w + 'px';
@@ -170,7 +167,7 @@ export default function ParticleField() {
         const hx = Math.random() * w, hy = Math.random() * h;
         const l  = logoPos[i] ?? { x: Math.random() * w, y: Math.random() * h };
         return { x: hx, y: hy, vx: 0, vy: 0, homeX: hx, homeY: hy, logoX: l.x, logoY: l.y,
-          radius: 0.3 + Math.random() * 1.1, phase: Math.random() * Math.PI * 2,
+          radius: 0.8 + Math.random() * 1.4, phase: Math.random() * Math.PI * 2,
           driftAmpX: 6 + Math.random() * 14, driftAmpY: 6 + Math.random() * 14,
           driftSpeed: 0.002 + Math.random() * 0.005 };
       });
@@ -184,7 +181,7 @@ export default function ParticleField() {
           const dist  = 12 + Math.random() * 22;
           return { x: hx, y: hy, vx: 0, vy: 0, homeX: hx, homeY: hy,
             logoX: l.x + Math.cos(angle) * dist, logoY: l.y + Math.sin(angle) * dist,
-            radius: 0.2 + Math.random() * 0.45, phase: Math.random() * Math.PI * 2,
+            radius: 0.5 + Math.random() * 0.8, phase: Math.random() * Math.PI * 2,
             driftAmpX: 10 + Math.random() * 16, driftAmpY: 10 + Math.random() * 16,
             driftSpeed: 0.0015 + Math.random() * 0.003 };
         });
@@ -193,7 +190,7 @@ export default function ParticleField() {
       for (const pos of intPos) {
         const hx = Math.random() * w, hy = Math.random() * h;
         const p: Particle = { x: hx, y: hy, vx: 0, vy: 0, homeX: hx, homeY: hy,
-          logoX: pos.x, logoY: pos.y, radius: 0.2 + Math.random() * 0.55,
+          logoX: pos.x, logoY: pos.y, radius: 0.5 + Math.random() * 0.9,
           phase: Math.random() * Math.PI * 2,
           driftAmpX: 3 + Math.random() * 6, driftAmpY: 3 + Math.random() * 6,
           driftSpeed: 0.001 + Math.random() * 0.003 };
@@ -205,7 +202,7 @@ export default function ParticleField() {
       state.bgParticles = Array.from({ length: nBg }, () => {
         const { x: hx, y: hy } = cornerPos(w, h);
         return { x: hx, y: hy, vx: 0, vy: 0, homeX: hx, homeY: hy,
-          radius: 0.3 + Math.random() * 1.0, phase: Math.random() * Math.PI * 2,
+          radius: 0.7 + Math.random() * 1.2, phase: Math.random() * Math.PI * 2,
           driftAmpX: 4 + Math.random() * 8, driftAmpY: 4 + Math.random() * 8,
           driftSpeed: 0.002 + Math.random() * 0.005 };
       });
@@ -230,6 +227,16 @@ export default function ParticleField() {
         const ty = p.homeY + (logo ? (p.logoY - p.homeY) * state.progress : 0) + dy;
         p.x += (tx - p.x) * 0.08;
         p.y += (ty - p.y) * 0.08;
+        if (state.mouseActive) {
+          const cdx = p.x - state.mouseX, cdy = p.y - state.mouseY;
+          const d2 = cdx * cdx + cdy * cdy;
+          if (d2 < REPEL_R2 && d2 > 0) {
+            const d = Math.sqrt(d2);
+            const f = (1 - d / REPEL_R) * REPEL_STR;
+            p.x += (cdx / d) * f;
+            p.y += (cdy / d) * f;
+          }
+        }
         ctx.moveTo(p.x + p.radius, p.y);
         ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
       }
@@ -277,6 +284,16 @@ export default function ParticleField() {
         const pullY = (cy - p.homeY) * state.progress * 0.08;
         p.x += (p.homeX + pullX + dx - p.x) * 0.04;
         p.y += (p.homeY + pullY + dy - p.y) * 0.04;
+        if (state.mouseActive) {
+          const cdx = p.x - state.mouseX, cdy = p.y - state.mouseY;
+          const d2 = cdx * cdx + cdy * cdy;
+          if (d2 < REPEL_R2 && d2 > 0) {
+            const d = Math.sqrt(d2);
+            const f = (1 - d / REPEL_R) * REPEL_STR;
+            p.x += (cdx / d) * f;
+            p.y += (cdy / d) * f;
+          }
+        }
         ctx.moveTo(p.x + p.radius, p.y); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
       }
       ctx.fill();
@@ -310,6 +327,7 @@ export default function ParticleField() {
       scrub: 1,
       onUpdate: (self) => { state.progress = self.progress; },
     });
+    ScrollTrigger.refresh();
 
     // Resize / orientation change — resync canvas and reproject logo positions
     let prevW = state.width;
@@ -323,6 +341,17 @@ export default function ParticleField() {
     });
     ro.observe(container);
 
+    // Cursor repel
+    const onMouseMove = (e: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      state.mouseX = e.clientX - rect.left;
+      state.mouseY = e.clientY - rect.top;
+      state.mouseActive = true;
+    };
+    const onMouseLeave = () => { state.mouseActive = false; };
+    container.addEventListener('mousemove', onMouseMove);
+    container.addEventListener('mouseleave', onMouseLeave);
+
     // visualViewport resize (mobile address bar show/hide)
     const onVvResize = () => { syncSize(); };
     window.visualViewport?.addEventListener('resize', onVvResize);
@@ -331,6 +360,8 @@ export default function ParticleField() {
       cancelAnimationFrame(state.rafId);
       st.kill();
       ro.disconnect();
+      container.removeEventListener('mousemove', onMouseMove);
+      container.removeEventListener('mouseleave', onMouseLeave);
       window.visualViewport?.removeEventListener('resize', onVvResize);
     };
   }, []);
